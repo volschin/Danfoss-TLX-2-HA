@@ -14,6 +14,7 @@ Lizenz: MIT
 from __future__ import annotations
 
 import asyncio
+import errno
 import functools
 import json
 import logging
@@ -946,7 +947,16 @@ class _EtherLynxProtocol(asyncio.DatagramProtocol):
                 logger.warning("Timeout beim Warten auf Antwort (%.1f s)", timeout)
                 return None
             if isinstance(item, Exception):
-                logger.error("Socket-Fehler: %s", item)
+                if isinstance(item, OSError) and item.errno == errno.ECONNREFUSED:
+                    logger.error(
+                        "UDP-Anfrage abgelehnt: %s. Prüfe, ob der Inverter "
+                        "EtherLynx unterstützt (TLX Pro/Pro+) oder eine Firewall "
+                        "UDP aktiv ablehnt. Ein erreichbarer Webserver allein "
+                        "bestätigt keine EtherLynx-Unterstützung.",
+                        item,
+                    )
+                else:
+                    logger.error("Socket-Fehler: %s", item)
                 return None
             if validate is not None and not validate(item):
                 logger.debug(

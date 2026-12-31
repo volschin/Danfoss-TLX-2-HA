@@ -1,5 +1,6 @@
 """Tests für das EtherLynx-Protokollmodul."""
 import asyncio
+import errno
 import struct
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -48,7 +49,7 @@ class TestEtherLynxProtocol:
         assert result == b"hello"
 
     @pytest.mark.asyncio
-    async def test_send_receive_timeout(self):
+    async def test_send_receive_timeout(self, caplog):
         from custom_components.danfoss_tlx.etherlynx import _EtherLynxProtocol
         protocol = _EtherLynxProtocol()
         mock_transport = MagicMock()
@@ -56,9 +57,28 @@ class TestEtherLynxProtocol:
 
         result = await protocol.send_receive(b"ping", timeout=0.01)
         assert result is None
+        assert "Timeout" in caplog.text
+        assert "UDP-Anfrage abgelehnt" not in caplog.text
 
     @pytest.mark.asyncio
-    async def test_send_receive_propagates_transport_error(self):
+    async def test_send_receive_refused_logs_etherlynx_hint(self, caplog):
+        from custom_components.danfoss_tlx.etherlynx import _EtherLynxProtocol
+        protocol = _EtherLynxProtocol()
+        transport = MagicMock()
+        protocol.connection_made(transport)
+        transport.sendto.side_effect = lambda _: protocol.error_received(
+            ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+        )
+
+        result = await protocol.send_receive(b"ping", timeout=1.0)
+
+        assert result is None
+        assert "UDP-Anfrage abgelehnt" in caplog.text
+        assert "TLX Pro/Pro+" in caplog.text
+        assert "Firewall" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_send_receive_propagates_transport_error(self, caplog):
         from custom_components.danfoss_tlx.etherlynx import _EtherLynxProtocol
         protocol = _EtherLynxProtocol()
         protocol.connection_made(MagicMock())
@@ -70,6 +90,8 @@ class TestEtherLynxProtocol:
         asyncio.create_task(inject_error())
         result = await protocol.send_receive(b"ping", timeout=1.0)
         assert result is None
+        assert "Socket-Fehler" in caplog.text
+        assert "UDP-Anfrage abgelehnt" not in caplog.text
 
     @pytest.mark.asyncio
     async def test_send_receive_drops_non_matching_datagram(self):

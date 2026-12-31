@@ -78,7 +78,22 @@ Die Integration nutzt **Polling** über das EtherLynx-Protokoll (UDP). Der DataU
 
 ## 📱 Unterstützte Geräte
 
-### Kompatible Modelle
+### Modellvarianten
+
+TripleLynx (TLX) und TripleLynx+ (TLX+) sind nicht gleichbedeutend mit TLX Pro und TLX Pro+. Das Pluszeichen alleine kennzeichnet keine Pro-Kommunikationsfunktionen.
+
+| Variante | EtherLynx über Ethernet |
+|----------|-------------------------|
+| TLX / TripleLynx | Nicht als Monitoring-Schnittstelle dokumentiert; nicht unterstützt |
+| TLX+ / TripleLynx+ | Nicht als Monitoring-Schnittstelle dokumentiert; nicht unterstützt |
+| TLX Pro | Unterstützt |
+| TLX Pro+ | Erwartet, sofern EtherLynx erreichbar ist; nicht separat verifiziert |
+
+Auch TLX und TLX+ können eine Ethernet-Webanmeldeseite für Servicezwecke besitzen. Weder ein vorhandener Ethernet-Port noch eine erreichbare Weboberfläche garantieren, dass EtherLynx verfügbar ist. Für Nicht-Pro-Varianten ist ComLynx über RS485 eine Alternative, die diese Integration nicht implementiert.
+
+Siehe [Danfoss TLX Reference Manual, Abschnitt 6.6](https://manuals.plus/m/51af472ac52ed6838a82c0ae12e25dbc6f7df13471932fe2ee5872f9ba9c1bb7) und [SMA Danfoss TLX Service Guide, Seite 15](https://files.sma.de/downloads/DanfossTLX-ALoMCP-SG-en-10.pdf#page=15).
+
+### Kompatible Leistungsklassen (EtherLynx-fähige Varianten)
 
 | Modell | Nennleistung | PV-Strings | Getestet |
 |--------|-------------|------------|----------|
@@ -93,13 +108,13 @@ Die Integration nutzt **Polling** über das EtherLynx-Protokoll (UDP). Der DataU
 ### Voraussetzungen
 
 - Home Assistant **2024.12.0** oder neuer
-- Inverter mit **Ethernet-Port** (Communication Board #8)
+- Inverter mit **erreichbarem EtherLynx-Dienst auf UDP-Port 48004** (Communication Board #8); ein Ethernet-Port allein genügt nicht
 - Netzwerkverbindung zwischen Home Assistant und Inverter (gleiches LAN/Subnetz)
 - Inverter muss eingeschaltet sein (Solarproduktion oder Standby mit Netzversorgung)
 
 ### Nicht unterstützt
 
-- Danfoss TLX **ohne** Ethernet-Port (nur RS485)
+- Danfoss TLX und TLX+ ohne Pro-Funktion, auch mit Ethernet-Servicezugang
 - Danfoss ULX, DLX, CLX Serien (anderes Protokoll)
 - Inverter hinter NAT/VPN ohne direkte UDP-Erreichbarkeit
 
@@ -299,7 +314,34 @@ Das EtherLynx-Protokoll ist die Ethernet-Variante des ComLynx-Protokolls (offizi
 2. Ethernet-Kabel prüfen (Link-LED am Inverter und Switch)
 3. IP-Adresse korrekt? Im Router/DHCP prüfen
 4. Ping-Test: `ping 192.168.1.100`
-5. UDP-Port nicht blockiert: `nc -u 192.168.1.100 48004`
+5. EtherLynx mit dem Standalone-Client aus dem Repository testen (Beispiel-IP ersetzen):
+
+   ```bash
+   python3 custom_components/danfoss_tlx/etherlynx.py 192.168.1.100 --mode discover --verbose
+   ```
+
+6. Optional den UDP-Port von einem Linux-Rechner im gleichen Netzwerk prüfen:
+
+   ```bash
+   sudo nmap -sU -Pn -p 48004 --reason 192.168.1.100
+   ```
+
+   `closed (port-unreach)` deutet auf einen nicht erreichbaren UDP-Dienst oder eine aktive Ablehnung hin. `open|filtered` ist nicht eindeutig. Ein einfacher Test mit `nc -u` ohne gültiges EtherLynx-Paket ist kein Nachweis für einen offenen Port.
+
+</details>
+
+<details>
+<summary>UDP-Anfrage abgelehnt (Connection refused / ECONNREFUSED)</summary>
+
+- Exakte Modellbezeichnung und Produktnummer am Typenschild prüfen: TLX+ ist nicht TLX Pro+.
+- Firmwareversion des Inverters und der Kommunikationskarte am Display unter `Status → Inverter → Serial no. and SW ver.` auslesen.
+- Eine erreichbare Webanmeldeseite kann bei Nicht-Pro-Varianten allein dem Service dienen.
+- UDP-Port 48004 ist laut Danfoss fest vorgegeben. Ein separater EtherLynx-Aktivierungsschalter ist in den zugänglichen Handbüchern nicht dokumentiert.
+- Firewall-Regeln und Netzwerkpfad prüfen; wenn möglich, Powerline-Adapter testweise umgehen.
+- Bei Bedarf den Verkehr während eines Verbindungsversuchs mitschneiden, z. B. mit `sudo tcpdump -ni any -vv 'udp port 48004 or (icmp and icmp[0] = 3)'`. ICMP Port Unreachable (Typ 3, Code 3) und dessen Absender helfen, den Fehler einzugrenzen. Ein Timeout allein beweist dagegen keinen geschlossenen Port.
+- Vor der Veröffentlichung von Diagnoseinformationen Seriennummern und andere identifizierende Daten entfernen.
+
+Ein Firmware-Update oder Änderungen an Service-Einstellungen werden ohne bestätigte Ursache nicht empfohlen. Siehe auch [Issue #34](https://github.com/volschin/Danfoss-TLX-2-HA/issues/34).
 
 </details>
 
